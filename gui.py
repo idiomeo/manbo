@@ -32,6 +32,11 @@ REF_WAV = os.path.join(ROOT, "GPT-SoVITS", "refer.wav")
 REF_TEXT = "大家好，欢迎来到我的频道，今天给大家分享一个有趣的内容。"
 LOG_PATH = os.path.join(ROOT, "gui.log")
 
+if DUB_DIR not in sys.path:
+    sys.path.insert(0, DUB_DIR)
+
+from runtime import child_env, python_exe  # noqa: E402  （dub/runtime.py）
+
 VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".avi", ".flv", ".webm", ".m4v", ".ts", ".wmv")
 AUDIO_EXTS = (".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg")
 
@@ -107,7 +112,7 @@ class Engine:
     def start(self):
         if self.online():
             return True
-        py = os.path.join(ROOT, "venv", "Scripts", "python.exe")
+        py = python_exe()
         args = [
             py, "api.py", "-a", "127.0.0.1", "-p", "9880", "-d", "cpu", "-fp",
             "-s", os.path.join(ROOT, "models", "manbo_e8_s168.pth"),
@@ -115,10 +120,11 @@ class Engine:
             "-dr", REF_WAV, "-dl", "zh",
         ]
         logf = open(os.path.join(ROOT, "api.log"), "a", encoding="utf-8", errors="ignore")
-        flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        flags = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED | NEW_GROUP | NO_WINDOW
         self.proc = subprocess.Popen(
             args, cwd=os.path.join(ROOT, "GPT-SoVITS"),
             stdout=logf, stderr=subprocess.STDOUT, creationflags=flags,
+            env=child_env(),
         )
         return False
 
@@ -564,11 +570,11 @@ class MainWindow(QWidget):
         self.btn_play_out.setEnabled(False)
         self.btn_play_out.clicked.connect(self.on_play_out)
         btns.addWidget(self.btn_play_out)
-        self.btn_folder = QPushButton("打开所在文件夹")
-        self.btn_folder.setObjectName("ghost")
-        self.btn_folder.setEnabled(False)
-        self.btn_folder.clicked.connect(self.on_open_folder)
-        btns.addWidget(self.btn_folder)
+        self.btn_outdir = QPushButton("打开输出目录")
+        self.btn_outdir.setObjectName("ghost")
+        self.btn_outdir.setToolTip("打开成品所在文件夹；未转换时打开源文件所在文件夹")
+        self.btn_outdir.clicked.connect(self.on_open_outdir)
+        btns.addWidget(self.btn_outdir)
         cv.addLayout(btns)
 
         tip = QLabel("转好的文件保存在源文件同目录，文件名后加「-曼波」。"
@@ -748,7 +754,6 @@ class MainWindow(QWidget):
         self.btn_cancel.setText("停止")
         self.btn_cancel.show()
         self.btn_play_out.setEnabled(False)
-        self.btn_folder.setEnabled(False)
         self.pill.set_state("busy")
         self._last_vmsg = ""
         self.vlog_add("开始处理 %s" % os.path.basename(self.video_path))
@@ -778,7 +783,6 @@ class MainWindow(QWidget):
         self.prog.hide()
         self.out_path = res["out"]
         self.btn_play_out.setEnabled(True)
-        self.btn_folder.setEnabled(True)
         self.lbl_vmsg.setText(
             "完成 · %d 句全部转成曼波 · 用时 %d 秒 · %s"
             % (res["ok"], int(res["elapsed"]), os.path.basename(res["out"])))
@@ -818,9 +822,17 @@ class MainWindow(QWidget):
         if self.out_path and os.path.exists(self.out_path):
             os.startfile(self.out_path)
 
-    def on_open_folder(self):
-        if self.out_path:
-            os.startfile(os.path.dirname(self.out_path))
+    def on_open_outdir(self):
+        """成品所在目录 -> 源文件目录 -> 默认输出目录，逐级回退。"""
+        target = None
+        if self.out_path and os.path.exists(self.out_path):
+            target = os.path.dirname(self.out_path)
+        elif self.video_path and os.path.exists(self.video_path):
+            target = os.path.dirname(self.video_path)
+        if not target or not os.path.isdir(target):
+            target = OUT_DIR
+            os.makedirs(target, exist_ok=True)
+        os.startfile(target)
 
     # ---------- 播放 ----------
     def build_player_bar(self):

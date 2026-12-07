@@ -16,12 +16,14 @@ import soundfile as sf
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 API = "http://127.0.0.1:9880/"
-REF_WAV = "C:/MamboVoice/GPT-SoVITS/refer.wav"
+REF_WAV = os.path.join(BASE, "GPT-SoVITS", "refer.wav")
 REF_TEXT = "大家好，欢迎来到我的频道，今天给大家分享一个有趣的内容。"
 SR = 32000
-WHISPER = r"C:\MamboVoice\whisper-large"
+FFMPEG_DIR = os.path.join(BASE, "ffmpeg", "bin")
+LOG_DIR = os.path.join(BASE, "logs")
 
 SPLIT_PUNCT = "。！？；：，、"
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
 
 
 class Cancelled(Exception):
@@ -32,17 +34,49 @@ def log(msg):
     print(msg, flush=True)
 
 
+def tool(name):
+    """优先用安装目录里自带的 ffmpeg，其次用系统 PATH。"""
+    exe = os.path.join(FFMPEG_DIR, name + (".exe" if os.name == "nt" else ""))
+    return exe if os.path.isfile(exe) else name
+
+
+FFMPEG = tool("ffmpeg")
+FFPROBE = tool("ffprobe")
+
+
+def whisper_dir():
+    """优先用大模型，其次小模型。"""
+    for name in ("whisper-large", "whisper-small"):
+        p = os.path.join(BASE, name)
+        if os.path.isdir(p):
+            return p
+    raise RuntimeError("缺少语音识别模型（whisper-large / whisper-small），请重新运行安装包")
+
+
+def dump_ffmpeg_log(cmd, stderr):
+    """把 ffmpeg 的诊断输出留档，方便排查；正常流程里它只是硬件编码器探测日志。"""
+    try:
+        os.makedirs(LOG_DIR, exist_ok=True)
+        with open(os.path.join(LOG_DIR, "ffmpeg.log"), "a", encoding="utf-8", errors="ignore") as f:
+            f.write("\n[%s] %s\n%s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), cmd[0], stderr))
+    except Exception:
+        pass
+
+
 def run(cmd):
-    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="ignore")
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                       errors="ignore", creationflags=NO_WINDOW)
     if p.returncode != 0:
+        dump_ffmpeg_log(cmd, p.stderr or "")
         raise RuntimeError("命令失败: %s\n%s" % (cmd[0], (p.stderr or "")[-800:]))
 
 
 def probe(video):
     p = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+        [FFPROBE, "-v", "error", "-show_entries", "format=duration",
          "-show_entries", "stream=codec_type,width,height", "-of", "json", video],
-        capture_output=True, text=True, encoding="utf-8", errors="ignore")
+        capture_output=True, text=True, encoding="utf-8", errors="ignore",
+        creationflags=NO_WINDOW)
     info = json.loads(p.stdout or "{}")
     kinds = [s.get("codec_type") for s in info.get("streams", [])]
     if "audio" not in kinds:
@@ -56,13 +90,13 @@ def probe(video):
 
 
 def extract(video, wav16):
-    run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", video,
+    run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", video,
          "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav16])
 
 
 def transcribe(wav):
     from faster_whisper import WhisperModel
-    m = WhisperModel(WHISPER, device="cpu", compute_type="int8")
+    m = WhisperModel(whisper_dir(), device="cpu", compute_type="int8")
     try:
         segs, _ = m.transcribe(
             wav, language="zh", beam_size=5, vad_filter=True,
@@ -138,7 +172,7 @@ def tts(text, out, speed=1.0, temperature=0.9, retry=3):
 
 
 def stretch(src, dst, tempo):
-    run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", src,
+    run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", src,
          "-filter:a", "atempo=%.4f" % tempo, "-ar", str(SR), "-ac", "1", dst])
 
 
@@ -155,16 +189,22 @@ def ensure_engine():
         log("引擎已在线")
         return True
     log("引擎未启动，正在后台拉起（首次约 40 秒）…")
-    py = os.path.join(BASE, "venv", "Scripts", "python.exe")
-    flags = (0x00000008 | 0x00000200) if os.name == "nt" else 0
+    try:
+        from runtime import python_exe, child_env
+        py = python_exe()
+        env = child_env()
+    except Exception:
+        py = os.path.join(BASE, "venv", "Scripts", "python.exe")
+        env = None
+    flags = (0x00000008 | 0x00000200 | NO_WINDOW) if os.name == "nt" else 0
     subprocess.Popen(
         [py, "api.py", "-a", "127.0.0.1", "-p", "9880", "-d", "cpu", "-fp",
-         "-s", "C:/MamboVoice/models/manbo_e8_s168.pth",
-         "-g", "C:/MamboVoice/models/manbo-e10.ckpt",
+         "-s", os.path.join(BASE, "models", "manbo_e8_s168.pth"),
+         "-g", os.path.join(BASE, "models", "manbo-e10.ckpt"),
          "-dr", REF_WAV, "-dl", "zh"],
         cwd=os.path.join(BASE, "GPT-SoVITS"),
         stdout=open(os.path.join(BASE, "api.log"), "w", encoding="utf-8", errors="ignore"),
-        stderr=subprocess.STDOUT, creationflags=flags)
+        stderr=subprocess.STDOUT, creationflags=flags, env=env)
     for _ in range(90):
         if engine_online():
             log("引擎已就绪")
@@ -253,11 +293,12 @@ def convert(video, out=None, speed=1.0, temperature=0.9, progress=None, cancel=N
 
     rep(87, "封装视频…")
     normp = os.path.join(tmp, "mix_norm.wav")
-    run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", mixp,
+    run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", mixp,
          "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100", "-ac", "1", normp])
-    run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", video, "-i", normp,
-         "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-         "-shortest", out])
+    # 视频流直接 copy，不经过任何硬件编码器；音频用 ffmpeg 内置 aac 编码器
+    run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", video, "-i", normp,
+         "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+         "-shortest", "-movflags", "+faststart", out])
 
     rep(100, "完成")
     return {"out": out, "duration": total, "segments": len(segs), "ok": ok,

@@ -1,14 +1,16 @@
 @echo off
 chcp 65001 >nul
-set "PY=C:\MamboVoice\venv\Scripts\python.exe"
+cd /d "%~dp0"
 
+set "PY=%~dp0python\python.exe"
+if not exist "%PY%" set "PY=%~dp0venv\Scripts\python.exe"
 if not exist "%PY%" (
-    echo Python environment not found: %PY%
+    echo 找不到 Python 运行环境，请重新安装本程序。
     pause
     exit /b 1
 )
 
-"%PY%" "C:\MamboVoice\dub\video2mambo.py" %*
+"%PY%" "%~dp0dub\video2mambo.py" %*
 
 echo.
 pause
