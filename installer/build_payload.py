@@ -94,19 +94,33 @@ def main():
         if f.endswith(".py") or f.endswith(".bat") or f in ("README.md", "LICENSE"):
             shutil.copy2(os.path.join(ROOT, f), os.path.join(PAYLOAD, f))
     copy_tree(os.path.join(ROOT, "dub"), os.path.join(PAYLOAD, "dub"),
-              skip_files=("meta.json",))
+              skip_dirs=("parts",),
+              skip_files=("meta.json", "report.json", "segments.json",
+                          "segments_fixed.json", "segments_large.json",
+                          "src16k.wav", "dub_raw.wav", "dub_norm.wav", "dub.log"))
     print("[4/6] GPT-SoVITS 引擎")
     copy_tree(os.path.join(ROOT, "GPT-SoVITS"), os.path.join(PAYLOAD, "GPT-SoVITS"),
               skip_dirs=(".git", ".github"))
 
     print("[5/6] 音色模型 / 识别模型 / ffmpeg")
     copy_tree(os.path.join(ROOT, "models"), os.path.join(PAYLOAD, "models"))
-    for wh in ("whisper-large", "whisper-small"):
+    # 只内置 whisper-small：large 有 2.9G，装进安装包会把体积翻倍。
+    # 需要更高识别精度时，用户自行把 whisper-large 目录放进安装目录即可（程序优先用它）。
+    whisper_dirs = ["whisper-small"]
+    if os.environ.get("MAMBO_WHISPER", "").lower() == "large":
+        whisper_dirs = ["whisper-large"]
+    for wh in whisper_dirs:
         if os.path.isdir(os.path.join(ROOT, wh)):
             copy_tree(os.path.join(ROOT, wh), os.path.join(PAYLOAD, wh))
-    copy_tree(FFMPEG_SRC, os.path.join(PAYLOAD, "ffmpeg", "bin"),
-              skip_files=tuple(f for f in os.listdir(FFMPEG_SRC)
-                               if not f.lower().startswith(("ffmpeg", "ffprobe"))))
+    if os.path.isdir(FFMPEG_SRC):
+        copy_tree(FFMPEG_SRC, os.path.join(PAYLOAD, "ffmpeg", "bin"),
+                  skip_files=tuple(f for f in os.listdir(FFMPEG_SRC)
+                                   if not f.lower().startswith(("ffmpeg", "ffprobe"))))
+    else:
+        have = os.path.join(PAYLOAD, "ffmpeg", "bin", "ffmpeg.exe")
+        print("  ! 项目内没有 ffmpeg/bin，%s" %
+              ("沿用 payload 里已有的 ffmpeg" if os.path.isfile(have)
+               else "将回退到系统 PATH 里的 ffmpeg"))
 
     print("[6/6] 图标与工具脚本")
     shutil.copy2(os.path.join(INST, "mambo.ico"), os.path.join(PAYLOAD, "mambo.ico"))

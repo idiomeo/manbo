@@ -9,7 +9,7 @@
     python video2mambo.py <视频路径> [输出路径] [--speed=1.0] [--temp=0.9]
 或双击 视频转曼波.bat 并把视频拖到它上面。
 """
-import gc, json, os, re, subprocess, sys, time, urllib.request
+import gc, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
 
 import numpy as np
 import soundfile as sf
@@ -184,6 +184,89 @@ def engine_online():
         return False
 
 
+# ---------- 分句缓存 ----------
+# 缓存必须和「具体哪个源文件 + 哪句话 + 什么语速语气」绑定。
+# 旧版本把缓存放在 源文件目录/mambo_tmp/parts 下、按 001_raw.wav 这种序号命名，
+# 于是同一文件夹里的另一个视频会直接命中上一个视频的分句音频，
+# 结果就是「拖进 B 视频，出来的还是 A 的曼波音」。下面改为按指纹分目录 + 按文本命名。
+
+CACHE_ROOT = "mambo_tmp"
+CACHE_KEEP = 6          # 最多保留几份缓存目录
+CACHE_MAX_AGE = 7 * 86400  # 超过 7 天的缓存顺手清掉
+
+
+def source_key(video, speed, temperature):
+    """源文件指纹：绝对路径 + 大小 + 修改时间 + 语速 + 语气。任一项变化都会换目录。"""
+    st = os.stat(video)
+    raw = "%s|%d|%d|%.4f|%.4f" % (
+        os.path.abspath(video), st.st_size, int(st.st_mtime), speed, temperature)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+
+
+def text_key(text):
+    """分句指纹：同一序号下文字变了也不会误用旧音频。"""
+    return hashlib.md5(text.encode("utf-8")).hexdigest()[:8]
+
+
+def prune_cache(root, keep):
+    """清掉旧版遗留的共享缓存，并限制缓存目录数量/年龄。只动自己建的 mambo_tmp。"""
+    try:
+        for name in os.listdir(root):
+            p = os.path.join(root, name)
+            if p == keep:
+                continue
+            # 旧版遗留：直接放在 mambo_tmp 根下的 parts/ 与各种 wav/json
+            if name == "parts" or os.path.isfile(p):
+                if name == "parts":
+                    shutil.rmtree(p, ignore_errors=True)
+                else:
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
+        dirs = []
+        for name in os.listdir(root):
+            p = os.path.join(root, name)
+            if os.path.isdir(p) and p != keep:
+                dirs.append((os.path.getmtime(p), p))
+        dirs.sort(reverse=True)
+        now = time.time()
+        for i, (mtime, p) in enumerate(dirs):
+            if i >= CACHE_KEEP - 1 or now - mtime > CACHE_MAX_AGE:
+                shutil.rmtree(p, ignore_errors=True)
+    except Exception:
+        pass
+
+
+def prepare_cache(video, speed, temperature):
+    """为本次转换准备独占的缓存目录，返回 (tmp, parts)。"""
+    root = os.path.join(os.path.dirname(video), CACHE_ROOT)
+    key = source_key(video, speed, temperature)
+    tmp = os.path.join(root, key)
+    parts = os.path.join(tmp, "parts")
+    os.makedirs(parts, exist_ok=True)
+
+    st = os.stat(video)
+    meta = {"source": os.path.abspath(video), "size": st.st_size,
+            "mtime": int(st.st_mtime), "speed": speed,
+            "temperature": temperature, "key": key}
+    metap = os.path.join(tmp, "meta.json")
+    old = {}
+    try:
+        with open(metap, encoding="utf-8") as f:
+            old = json.load(f)
+    except Exception:
+        old = {}
+    if old and old.get("key") != key:
+        # 理论上不会发生（目录名就是指纹），留一层保险
+        shutil.rmtree(parts, ignore_errors=True)
+        os.makedirs(parts, exist_ok=True)
+    with open(metap, "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=1)
+    prune_cache(root, tmp)
+    return tmp, parts
+
+
 def ensure_engine():
     if engine_online():
         log("引擎已在线")
@@ -233,9 +316,12 @@ def convert(video, out=None, speed=1.0, temperature=0.9, progress=None, cancel=N
 
     rep(1, "读取视频信息…")
     total, w, h = probe(video)
-    tmp = os.path.join(os.path.dirname(video), "mambo_tmp")
-    parts = os.path.join(tmp, "parts")
-    os.makedirs(parts, exist_ok=True)
+    has_video = bool(w and h)
+    if not has_video and out.lower().endswith((".mp4", ".mkv", ".mov")):
+        # 纯音频输入：不封装视频容器，直接出 m4a
+        out = os.path.splitext(out)[0] + ".m4a"
+
+    tmp, parts = prepare_cache(video, speed, temperature)
 
     rep(3, "抽取音轨…")
     wav16 = os.path.join(tmp, "src16k.wav")
@@ -257,16 +343,21 @@ def convert(video, out=None, speed=1.0, temperature=0.9, progress=None, cancel=N
     rep(15, "合成配音 0/%d…" % len(segs))
     track = np.zeros(int((total + 2) * SR), dtype=np.float32)
     ok = 0
+    reused = 0
     t0 = time.time()
     for i, s in enumerate(segs):
         check()
         idx = i + 1
-        rawp = os.path.join(parts, "%03d_raw.wav" % idx)
-        fitp = os.path.join(parts, "%03d_fit.wav" % idx)
+        # 文件名带文本指纹：换了视频/换了识别结果都不会撞车
+        stem = "%03d_%s" % (idx, text_key(s["text"]))
+        rawp = os.path.join(parts, stem + "_raw.wav")
+        fitp = os.path.join(parts, stem + "_fit.wav")
         if not os.path.exists(rawp):
             if not tts(s["text"], rawp, speed, temperature):
                 continue
-        d = sf.info(rawp).frames / SR
+        else:
+            reused += 1
+        d = sf.info(rawp).duration
         nxt = segs[i + 1]["start"] if i + 1 < len(segs) else total
         slot = max(0.6, nxt - s["start"] + 0.30)
         tempo = min(1.55, d / slot) if d > slot else 1.0
@@ -284,6 +375,8 @@ def convert(video, out=None, speed=1.0, temperature=0.9, progress=None, cancel=N
 
     if ok == 0:
         raise RuntimeError("所有句子都合成失败，请查看 api.log")
+    if reused:
+        log("  本次复用 %d 句缓存，新合成 %d 句" % (reused, ok - reused))
 
     peak = float(np.abs(track).max())
     if peak > 0.97:
@@ -296,9 +389,14 @@ def convert(video, out=None, speed=1.0, temperature=0.9, progress=None, cancel=N
     run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", mixp,
          "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100", "-ac", "1", normp])
     # 视频流直接 copy，不经过任何硬件编码器；音频用 ffmpeg 内置 aac 编码器
-    run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", video, "-i", normp,
-         "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-         "-shortest", "-movflags", "+faststart", out])
+    if has_video:
+        run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", video, "-i", normp,
+             "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+             "-shortest", "-movflags", "+faststart", out])
+    else:
+        # 纯音频源：只出音频，不套视频容器
+        run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", normp,
+             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out])
 
     rep(100, "完成")
     return {"out": out, "duration": total, "segments": len(segs), "ok": ok,

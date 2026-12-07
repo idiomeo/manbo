@@ -5,7 +5,7 @@
 ; ============================================================
 
 #define AppName "曼波配音工作台"
-#define AppVer "1.0.0"
+#define AppVer "1.0.1"
 #define AppPublisher "idiomeo"
 #define AppURL "https://github.com/idiomeo/manbo"
 #define AppExe "python\pythonw.exe"

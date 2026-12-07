@@ -19,11 +19,11 @@ OUT = os.path.join(ROOT, "dist")
 if not os.path.isdir(OUT):
     OUT = os.path.join(ROOT, "installer", "output")
 OWNER, REPO = "idiomeo", "manbo"
-TAG = os.environ.get("MAMBO_TAG", "v1.0.0")
+TAG = os.environ.get("MAMBO_TAG", "v1.0.1")
 
 NOTE = """## 安装说明（Windows 10/11 x64）
 
-1. 下载 `MamboVoice-Setup-1.0.0.exe`（单文件安装器）。
+1. 下载 `MamboVoice-Setup-1.0.1.exe`（单文件安装器）。
 2. 双击安装（无需管理员权限，装到 `%LOCALAPPDATA%\\MamboVoice`）。
 3. 桌面出现「曼波配音工作台」快捷方式，双击即可使用。
 
@@ -33,6 +33,16 @@ NOTE = """## 安装说明（Windows 10/11 x64）
 - 文字转曼波：输入文字 → 生成曼波语音，结果保存在 `output/`
 - 视频转曼波：拖入视频 → 人声换成曼波，成品在源文件同目录（文件名后缀 `-曼波`），
   界面上的「打开输出目录」可直接定位
+
+### 1.0.1 修复
+
+- **修复「拖入 B 视频，出来的却是 A 视频的曼波音」**：分句缓存原先按「源文件所在文件夹」
+  共享、按序号命名，同目录的另一个视频会直接命中上一个视频已合成的分句。
+  现改为每个源文件独立缓存目录（按路径+大小+修改时间+语速+语气生成指纹），
+  分句音频再按文本指纹命名，换视频、改识别结果、改语速都不会串音。
+- 纯音频文件（mp3/wav 等）不再强行封装成 mp4，直接输出 m4a。
+- 换源文件时清空「播放成品」指向，避免误播上一个视频的成品。
+- 旧版遗留的共享缓存会在下次转换时自动清理。
 
 > 控制台里的 `[av1_mf] could not find any MFT` / `[h264_mf] MFT name` 提示不是错误：
 > 那是 Qt 自带 ffmpeg 后端在探测 Windows 硬件编码器。本工具视频流是直接复制，

@@ -707,6 +707,9 @@ class MainWindow(QWidget):
         self.video_path = path
         self.drop.set_file(path)
         self.btn_convert.setEnabled(True)
+        # 换了源文件，上一支视频的成品就不能再算“当前成品”，否则容易误以为新文件没转换成功
+        self.out_path = None
+        self.btn_play_out.setEnabled(False)
         self.video_dur = 0.0
         try:
             from video2mambo import probe
@@ -809,7 +812,7 @@ class MainWindow(QWidget):
         self.btn_cancel.hide()
         self.prog.hide()
         self.pill.set_state("online")
-        self.lbl_vmsg.setText("已停止。已生成的分句缓存在源文件旁的 mambo_tmp，下次会复用。")
+        self.lbl_vmsg.setText("已停止。已生成的分句缓存在源文件旁的 mambo_tmp（每个源文件独立目录），下次会复用。")
         self.vlog_add("已手动停止")
 
     def on_cancel_dub(self):
