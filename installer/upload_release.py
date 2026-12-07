@@ -2,24 +2,22 @@
 """把安装包分卷上传到 GitHub Release。
 
 用法：
-    python installer/upload_release.py            # 上传 installer/output 下所有产物
-    python installer/upload_release.py --tag v1.0.0
+    python installer/upload_release.py           # 上传 installer/output 下所有产物
+    python installer/upload_release.py --dry-run # 只列出待上传文件
 
-凭据取自 git credential（与 git push 相同），不会写入任何文件。
+凭据取自 git credential（与 git push 相同），只在内存里用，不落盘。
+上传用 curl：urllib 在 GB 级长连接上容易在收尾阶段卡死，curl 稳定得多。
 """
 import json
 import os
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "installer", "output")
 OWNER, REPO = "idiomeo", "manbo"
-TAG = "v1.0.0"
+TAG = os.environ.get("MAMBO_TAG", "v1.0.0")
 
 NOTE = """## 安装说明（Windows 10/11 x64）
 
@@ -31,101 +29,113 @@ NOTE = """## 安装说明（Windows 10/11 x64）
 3. 桌面出现「曼波配音工作台」快捷方式，双击即可使用。
 
 安装包内已包含 Python 运行时、GPT-SoVITS 引擎、曼波音色模型、语音识别模型与 ffmpeg，
-装完离线可用，首次启动拉引擎约 20–40 秒。
+装完离线可用，首次启动拉起引擎约 20–40 秒。
 
-- 文字转曼波：输入文字 → 生成曼波语音，结果在 `output/`
-- 视频转曼波：拖入视频 → 自动换成人声曼波，成品在源文件同目录（文件名后缀 `-曼波`），
-  界面新增「打开输出目录」按钮可直接查看
+- 文字转曼波：输入文字 → 生成曼波语音，结果保存在 `output/`
+- 视频转曼波：拖入视频 → 人声换成曼波，成品在源文件同目录（文件名后缀 `-曼波`），
+  界面上的「打开输出目录」可直接定位
 
-> 关于控制台里的 `[av1_mf] could not find any MFT` / `[h264_mf] MFT name` 提示：
-> 那是 Qt 自带 ffmpeg 后端在探测 Windows 硬件编码器，不是错误；本工具视频流是直接复制，
-> 音频用内置 aac 编码器，不经过 MFT。从桌面快捷方式启动时没有控制台，看不到这些提示。
+> 控制台里的 `[av1_mf] could not find any MFT` / `[h264_mf] MFT name` 提示不是错误：
+> 那是 Qt 自带 ffmpeg 后端在探测 Windows 硬件编码器。本工具视频流是直接复制，
+> 音频用 ffmpeg 内置 aac 编码器，不经过 MFT；从桌面快捷方式启动时没有控制台，看不到这些提示。
+
+源码与更新日志见 [仓库](https://github.com/idiomeo/manbo)。
 """
 
 
 def token():
-    p = subprocess.run(
-        ["git", "credential", "fill"], cwd=ROOT, capture_output=True, text=True,
-        input="protocol=https\nhost=github.com\n\n")
+    p = subprocess.run(["git", "credential", "fill"], cwd=ROOT, capture_output=True,
+                       text=True, input="protocol=https\nhost=github.com\n\n")
     for line in p.stdout.splitlines():
         if line.startswith("password="):
             return line.split("=", 1)[1].strip()
-    raise SystemExit("拿不到 GitHub 凭据，请先 git push 一次或配置 PAT")
+    raise SystemExit("拿不到 GitHub 凭据：请先在本仓库 git push 一次，或配置 PAT")
 
 
-def api(url, tok, data=None, method=None, ctype="application/vnd.github+json"):
-    body = json.dumps(data).encode() if data is not None else None
-    req = urllib.request.Request(url, data=body, method=method or ("POST" if body else "GET"))
-    req.add_header("Authorization", "Bearer " + tok)
-    req.add_header("Accept", "application/vnd.github+json")
-    req.add_header("Content-Type", ctype)
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.loads(r.read() or b"{}")
+def api(tok, url, data=None, method=None):
+    cmd = ["curl", "-sS", "-H", "Authorization: Bearer " + tok,
+           "-H", "Accept: application/vnd.github+json",
+           "-H", "Content-Type: application/json"]
+    if data is not None:
+        cmd += ["-X", method or "POST", "-d", json.dumps(data)]
+    elif method:
+        cmd += ["-X", method]
+    cmd.append(url)
+    out = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        return json.loads(out.stdout or "{}")
+    except json.JSONDecodeError:
+        raise SystemExit("接口返回异常: " + out.stdout[:300] + out.stderr[:300])
 
 
 def ensure_release(tok):
-    rel = None
-    try:
-        rel = api("https://api.github.com/repos/%s/%s/releases/tags/%s" % (OWNER, REPO, TAG), tok)
+    rel = api(tok, "https://api.github.com/repos/%s/%s/releases/tags/%s" % (OWNER, REPO, TAG))
+    if rel.get("id"):
         print("release 已存在:", rel["html_url"])
-    except urllib.error.HTTPError as e:
-        if e.code != 404:
-            raise
-    if rel is None:
-        rel = api("https://api.github.com/repos/%s/%s/releases" % (OWNER, REPO), tok, {
-            "tag_name": TAG,
-            "name": "曼波配音工作台 %s" % TAG,
-            "body": NOTE,
-            "draft": False,
-            "prerelease": False,
-        })
-        print("已创建 release:", rel["html_url"])
+        return rel
+    rel = api(tok, "https://api.github.com/repos/%s/%s/releases" % (OWNER, REPO), {
+        "tag_name": TAG,
+        "name": "曼波配音工作台 " + TAG,
+        "body": NOTE,
+        "draft": False,
+        "prerelease": False,
+    })
+    print("已创建 release:", rel["html_url"])
     return rel
 
 
-def existing_assets(rel_id, tok):
-    data = api("https://api.github.com/repos/%s/%s/releases/%d/assets" % (OWNER, REPO, rel_id), tok)
-    return {a["name"]: a["size"] for a in data}
+def assets(tok, rel_id):
+    data = api(tok, "https://api.github.com/repos/%s/%s/releases/%d/assets"
+               % (OWNER, REPO, rel_id))
+    return {a["name"]: a for a in (data if isinstance(data, list) else [])}
 
 
-def upload(path, rel_id, tok, attempts=3):
+def upload(tok, rel_id, path, attempts=3):
     name = os.path.basename(path)
     size = os.path.getsize(path)
     for i in range(1, attempts + 1):
-        print("  上传 %s（%.2f GB）第 %d 次…" % (name, size / 1024 ** 3, i))
-        try:
-            url = ("https://uploads.github.com/repos/%s/%s/releases/%d/assets?name=%s"
-                   % (OWNER, REPO, rel_id, urllib.parse.quote(name)))
-            req = urllib.request.Request(url, data=open(path, "rb"), method="POST")
-            req.add_header("Authorization", "Bearer " + tok)
-            req.add_header("Content-Type", "application/octet-stream")
-            req.add_header("Content-Length", str(size))
-            t0 = time.time()
-            with urllib.request.urlopen(req, timeout=7200) as r:
-                res = json.loads(r.read())
-            print("  完成 %s -> %s（%.0f 秒）" % (name, res["browser_download_url"], time.time() - t0))
+        print("  上传 %s（%.2f GB）第 %d 次…" % (name, size / 1024 ** 3, i), flush=True)
+        t0 = time.time()
+        p = subprocess.run([
+            "curl", "-sS", "-X", "POST",
+            "-H", "Authorization: Bearer " + tok,
+            "-H", "Content-Type: application/octet-stream",
+            "--upload-file", path, "--max-time", "5400",
+            "-w", "%{http_code}",
+            "https://uploads.github.com/repos/%s/%s/releases/%d/assets?name=%s"
+            % (OWNER, REPO, rel_id, name)], capture_output=True, text=True)
+        code = (p.stdout or "").strip()[-3:]
+        if code == "201":
+            print("  完成 %s（%.0f 秒）" % (name, time.time() - t0), flush=True)
             return True
-        except Exception as e:
-            print("  失败:", type(e).__name__, str(e)[:200])
-            time.sleep(5 * i)
+        stale = assets(tok, rel_id).get(name)
+        if stale and stale.get("state") != "uploaded":
+            api(tok, "https://api.github.com/repos/%s/%s/releases/assets/%d"
+                % (OWNER, REPO, stale["id"]), method="DELETE")
+        print("  失败 http=%s %s" % (code, p.stderr[:160]), flush=True)
+        time.sleep(5 * i)
     return False
 
 
 def main():
+    dry = "--dry-run" in sys.argv
     tok = token()
     rel = ensure_release(tok)
-    have = existing_assets(rel["id"], tok)
-    files = sorted(f for f in os.listdir(OUT)
-                   if f.endswith((".exe", ".bin")))
+    have = assets(tok, rel["id"])
+    files = sorted(f for f in os.listdir(OUT) if f.endswith((".exe", ".bin")))
     if not files:
         raise SystemExit("installer/output 里没有产物，先编译安装包")
     ok = True
     for f in files:
         p = os.path.join(OUT, f)
-        if have.get(f) == os.path.getsize(p):
+        cur = have.get(f)
+        if cur and cur.get("state") == "uploaded" and cur.get("size") == os.path.getsize(p):
             print("已存在，跳过:", f)
             continue
-        ok = upload(p, rel["id"], tok) and ok
+        if dry:
+            print("待上传:", f, "%.2f GB" % (os.path.getsize(p) / 1024 ** 3))
+            continue
+        ok = upload(tok, rel["id"], p) and ok
     print("全部完成" if ok else "有文件上传失败，请重试")
     return 0 if ok else 1
 
