@@ -1,10 +1,11 @@
 import json, sys, os
 from faster_whisper import WhisperModel
 
-SRC = r"C:\MamboVoice\dub\src16k.wav"
-OUT = r"C:\MamboVoice\dub\segments_large.json"
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(BASE, "dub", "src16k.wav")
+OUT = os.path.join(BASE, "dub", "segments_large.json")
 
-model = WhisperModel(r"C:\MamboVoice\whisper-large", device="cpu", compute_type="int8")
+model = WhisperModel(os.path.join(BASE, "whisper-large"), device="cpu", compute_type="int8")
 
 segments, info = model.transcribe(
     SRC,

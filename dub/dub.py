@@ -2,14 +2,14 @@ import json, os, sys, time, subprocess, urllib.request
 import numpy as np
 import soundfile as sf
 
-BASE = r"C:\MamboVoice"
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DUB = os.path.join(BASE, "dub")
 PARTS = os.path.join(DUB, "parts")
 os.makedirs(PARTS, exist_ok=True)
 SR = 32000
 
 API = "http://127.0.0.1:9880/"
-REF_WAV = "C:/MamboVoice/GPT-SoVITS/refer.wav"
+REF_WAV = os.path.join(BASE, "GPT-SoVITS", "refer.wav")
 REF_TEXT = "大家好，欢迎来到我的频道，今天给大家分享一个有趣的内容。"
 
 TEMPERATURE = float(os.environ.get("MAMBO_TEMP", "0.9"))

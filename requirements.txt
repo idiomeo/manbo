@@ -1,0 +1,39 @@
+# 曼波配音工作台 - 直接依赖（Python 3.10）
+# 完整引擎依赖见 GPT-SoVITS/requirements.txt
+
+# 界面 / 播放
+PySide6==6.12.1
+
+# 音频处理
+numpy==1.26.4
+scipy==1.15.3
+soundfile==0.14.0
+librosa==0.10.2
+
+# 语音识别
+faster-whisper==1.2.1
+
+# GPT-SoVITS 推理服务
+torch==2.5.1
+torchaudio==2.5.1
+transformers==4.50.0
+fastapi==0.162.5
+uvicorn==0.54.0
+pydantic==2.10.6
+jieba_fast==0.53
+g2p-en==2.1.0
+cn2an==0.5.24
+pypinyin==0.55.0
+ffmpeg-python==0.2.0
+fast-langdetect==1.2.0
+onnxruntime==1.23.2
+numba==0.68.1
+matplotlib==3.10.9
+peft==0.21.3
+x-transformers==2.31.20
+sentencepiece==0.2.3
+rotary-embedding-torch==0.9.2
+pytorch-lightning==2.6.6
+
+# 系统
+psutil==7.2.2

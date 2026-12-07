@@ -1,0 +1,122 @@
+# -*- coding: utf-8 -*-
+"""组装安装包 payload：独立 Python 运行时 + 依赖 + 引擎 + 模型 + ffmpeg + 程序代码。
+
+用法（在项目根目录执行，需已装好 venv 依赖）：
+    python installer/build_payload.py
+完成后用 ISCC 编译 installer/mambo.iss。
+
+说明：
+  · venv 不可直接搬迁（pyvenv.cfg 里是绝对路径），所以用一份独立的 CPython
+    发行版放在 payload/python，再把 venv 的 site-packages 拷过去。
+  · 会剔除 PySide6 里没用到的 WebEngine/Qml/翻译等大块，减小安装包体积。
+"""
+import os
+import shutil
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+INST = os.path.join(ROOT, "installer")
+PAYLOAD = os.path.join(INST, "payload")
+VENV_SP = os.path.join(ROOT, "venv", "Lib", "site-packages")
+FFMPEG_SRC = os.path.join(ROOT, "ffmpeg", "bin")
+
+DROP_IN_PYSIDE = [
+    "resources", "translations", "qml", "opengl32sw.dll",
+    "Qt6WebEngineCore.dll", "Qt6WebEngineQuick.dll", "Qt6WebEngineWidgets.dll",
+    "QtWebEngineCore.pyd", "QtWebEngineQuick.pyd", "QtWebEngineWidgets.pyd",
+    "Qt6Qml.dll", "Qt6QmlModels.dll", "Qt6QmlWorkerScript.dll", "Qt6Quick.dll",
+    "Qt6QuickWidgets.dll", "Qt6QuickControls2.dll",
+    "QtQml.pyd", "QtQuick.pyd", "QtQuickWidgets.pyd",
+    "Qt6Test.dll", "QtTest.pyd", "Qt6Designer.dll", "QtDesigner.pyd",
+]
+
+DROP_IN_TORCH = ["test", "include"]
+
+
+def copy_tree(src, dst, skip_dirs=(), skip_files=()):
+    if not os.path.isdir(src):
+        print("  ! 跳过（不存在）:", src)
+        return
+    for base, dirs, files in os.walk(src):
+        dirs[:] = [d for d in dirs if d not in skip_dirs and d != "__pycache__"]
+        rel = os.path.relpath(base, src)
+        target = dst if rel == "." else os.path.join(dst, rel)
+        os.makedirs(target, exist_ok=True)
+        for f in files:
+            if f in skip_files or f.endswith(".pyc"):
+                continue
+            s, t = os.path.join(base, f), os.path.join(target, f)
+            if os.path.exists(t) and os.path.getsize(s) == os.path.getsize(t):
+                continue
+            shutil.copy2(s, t)
+
+
+def find_base_python():
+    cands = [
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "uv", "python",
+                     "cpython-3.10.20-windows-x86_64-none"),
+        os.path.join(os.environ.get("APPDATA", ""), "uv", "python",
+                     "cpython-3.10.20-windows-x86_64-none"),
+    ]
+    for c in cands:
+        if os.path.isfile(os.path.join(c, "python.exe")):
+            return c
+    raise SystemExit("找不到独立 CPython 3.10（可用 uv python install 3.10 安装）")
+
+
+def main():
+    print("[1/6] 独立 Python 运行时")
+    py_dst = os.path.join(PAYLOAD, "python")
+    if not os.path.isfile(os.path.join(py_dst, "python.exe")):
+        copy_tree(find_base_python(), py_dst, skip_dirs=("Lib",))
+
+    print("[2/6] 依赖包 site-packages")
+    sp_dst = os.path.join(py_dst, "Lib", "site-packages")
+    copy_tree(VENV_SP, sp_dst, skip_files=("_virtualenv.pth", "_virtualenv.py"))
+    for name in DROP_IN_PYSIDE:
+        p = os.path.join(sp_dst, "PySide6", name)
+        if os.path.isdir(p):
+            shutil.rmtree(p, ignore_errors=True)
+        elif os.path.isfile(p):
+            os.remove(p)
+    for name in DROP_IN_TORCH:
+        p = os.path.join(sp_dst, "torch", name)
+        if os.path.isdir(p):
+            shutil.rmtree(p, ignore_errors=True)
+    for junk in ("__pycache__", "tests", "test"):
+        p = os.path.join(sp_dst, "PySide6", junk)
+        if os.path.isdir(p):
+            shutil.rmtree(p, ignore_errors=True)
+
+    print("[3/6] 程序代码")
+    for f in os.listdir(ROOT):
+        if f.endswith(".py") or f.endswith(".bat") or f in ("README.md", "LICENSE"):
+            shutil.copy2(os.path.join(ROOT, f), os.path.join(PAYLOAD, f))
+    copy_tree(os.path.join(ROOT, "dub"), os.path.join(PAYLOAD, "dub"),
+              skip_files=("meta.json",))
+
+    print("[4/6] GPT-SoVITS 引擎")
+    copy_tree(os.path.join(ROOT, "GPT-SoVITS"), os.path.join(PAYLOAD, "GPT-SoVITS"),
+              skip_dirs=(".git", ".github"))
+
+    print("[5/6] 音色模型 / 识别模型 / ffmpeg")
+    copy_tree(os.path.join(ROOT, "models"), os.path.join(PAYLOAD, "models"))
+    for wh in ("whisper-large", "whisper-small"):
+        if os.path.isdir(os.path.join(ROOT, wh)):
+            copy_tree(os.path.join(ROOT, wh), os.path.join(PAYLOAD, wh))
+    copy_tree(FFMPEG_SRC, os.path.join(PAYLOAD, "ffmpeg", "bin"),
+              skip_files=tuple(f for f in os.listdir(FFMPEG_SRC)
+                               if not f.lower().startswith(("ffmpeg", "ffprobe"))))
+
+    print("[6/6] 图标与工具脚本")
+    shutil.copy2(os.path.join(INST, "mambo.ico"), os.path.join(PAYLOAD, "mambo.ico"))
+    copy_tree(os.path.join(INST, "payload", "tools"), os.path.join(PAYLOAD, "tools"))
+
+    total = sum(os.path.getsize(os.path.join(b, f))
+                for b, _, fs in os.walk(PAYLOAD) for f in fs)
+    print("payload 完成：%.2f GB -> %s" % (total / 1024 ** 3, PAYLOAD))
+
+
+if __name__ == "__main__":
+    main()
