@@ -95,7 +95,6 @@ def main():
             shutil.copy2(os.path.join(ROOT, f), os.path.join(PAYLOAD, f))
     copy_tree(os.path.join(ROOT, "dub"), os.path.join(PAYLOAD, "dub"),
               skip_files=("meta.json",))
-
     print("[4/6] GPT-SoVITS 引擎")
     copy_tree(os.path.join(ROOT, "GPT-SoVITS"), os.path.join(PAYLOAD, "GPT-SoVITS"),
               skip_dirs=(".git", ".github"))
@@ -111,7 +110,20 @@ def main():
 
     print("[6/6] 图标与工具脚本")
     shutil.copy2(os.path.join(INST, "mambo.ico"), os.path.join(PAYLOAD, "mambo.ico"))
-    copy_tree(os.path.join(INST, "payload", "tools"), os.path.join(PAYLOAD, "tools"))
+    tools_dst = os.path.join(PAYLOAD, "tools")
+    os.makedirs(tools_dst, exist_ok=True)
+    for f in os.listdir(os.path.join(INST, "tools_src")):
+        shutil.copy2(os.path.join(INST, "tools_src", f), os.path.join(tools_dst, f))
+
+    # Windows cmd 解析批处理必须有 CRLF 换行，否则命令会被截断
+    for base, _, files in os.walk(PAYLOAD):
+        for f in files:
+            if f.lower().endswith((".bat", ".cmd")):
+                p = os.path.join(base, f)
+                with open(p, "rb") as fh:
+                    t = fh.read().decode("utf-8-sig").replace("\r\n", "\n")
+                with open(p, "wb") as fh:
+                    fh.write(t.replace("\n", "\r\n").encode("utf-8"))
 
     total = sum(os.path.getsize(os.path.join(b, f))
                 for b, _, fs in os.walk(PAYLOAD) for f in fs)
