@@ -1,0 +1,32 @@
+# 运行环境与第三方资源（体积大，不入库）
+venv/
+python/
+GPT-SoVITS/
+models/
+whisper-large/
+whisper-small/
+ffmpeg/
+
+# 运行产物
+output/
+dub/parts/
+dub/*.wav
+dub/*.json
+dub/*.log
+*.log
+*.mp4
+*.mp3
+*.lnk
+
+# 打包中间产物
+build/
+dist/
+installer/output/
+installer/payload/
+*.7z
+*.zip
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
