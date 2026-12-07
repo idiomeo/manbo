@@ -936,13 +936,24 @@ class MainWindow(QWidget):
         if not self.current_path or not os.path.exists(self.current_path):
             return
         ext = os.path.splitext(self.current_path)[1].lower()
-        flt = "MP4 视频 (*.mp4)" if ext == ".mp4" else "WAV 音频 (*.wav)"
+        if ext in (".mp4", ".m4a"):
+            flt = "视频/音频 (*.mp4 *.m4a)"
+        else:
+            flt = "WAV 音频 (*.wav)"
         target, _ = QFileDialog.getSaveFileName(
             self, "另存为", os.path.basename(self.current_path), flt)
-        if target:
-            import shutil
+        if not target:
+            return
+        src = os.path.normcase(os.path.abspath(self.current_path))
+        if os.path.normcase(os.path.abspath(target)) == src:
+            self.lbl_msg.setText("这就是当前文件本身，不需要另存")
+            return
+        import shutil
+        try:
             shutil.copyfile(self.current_path, target)
             self.lbl_msg.setText("已保存到 " + target)
+        except OSError as exc:
+            QMessageBox.warning(self, "保存失败", "无法写入目标文件：%s" % exc)
 
 
 def main():

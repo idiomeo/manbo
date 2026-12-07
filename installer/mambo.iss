@@ -50,16 +50,19 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 ; 代码、Python 运行时、Qt、引擎代码 —— 仅做无损打包（不涉及音频/模型数据）
+; 注意：这里不能用 Excludes 排除 models 目录，Inno 的通配符会跨越反斜杠在任何层级命中，
+; 会顺手把 site-packages\tokenizers\models、transformers\models 也排除掉，
+; 装完 transformers / faster-whisper 直接 ImportError。体积大的模型统一叫 __models__ 等。
 Source: "payload\*"; DestDir: "{app}"; \
-    Excludes: "models\*,whisper-small\*,GPT-SoVITS\GPT_SoVITS\pretrained_models\*"; \
+    Excludes: "__models__\*,__whisper__\*,__pretrained__\*"; \
     Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; 以下为模型权重，一律按原始字节 1:1 写入，不做任何压缩/重编码
-Source: "payload\models\*"; DestDir: "{app}\models"; \
+Source: "payload\__models__\*"; DestDir: "{app}\models"; \
     Flags: ignoreversion recursesubdirs createallsubdirs nocompression
-Source: "payload\whisper-small\*"; DestDir: "{app}\whisper-small"; \
+Source: "payload\__whisper__\*"; DestDir: "{app}\whisper-small"; \
     Flags: ignoreversion recursesubdirs createallsubdirs nocompression
-Source: "payload\GPT-SoVITS\GPT_SoVITS\pretrained_models\*"; \
+Source: "payload\__pretrained__\*"; \
     DestDir: "{app}\GPT-SoVITS\GPT_SoVITS\pretrained_models"; \
     Flags: ignoreversion recursesubdirs createallsubdirs nocompression
 

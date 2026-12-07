@@ -99,11 +99,19 @@ def main():
                           "segments_fixed.json", "segments_large.json",
                           "src16k.wav", "dub_raw.wav", "dub_norm.wav", "dub.log"))
     print("[4/6] GPT-SoVITS 引擎")
+    # pretrained_models 单独放到 __pretrained__，见下方说明
     copy_tree(os.path.join(ROOT, "GPT-SoVITS"), os.path.join(PAYLOAD, "GPT-SoVITS"),
-              skip_dirs=(".git", ".github"))
+              skip_dirs=(".git", ".github", "pretrained_models"))
 
     print("[5/6] 音色模型 / 识别模型 / ffmpeg")
-    copy_tree(os.path.join(ROOT, "models"), os.path.join(PAYLOAD, "models"))
+    # 体积大的模型目录在 payload 里改用 __xxx__ 命名，安装时再用 DestDir 放回原名。
+    # 原因：Inno Setup 的 Excludes 通配符会跨越反斜杠、在任何层级命中，
+    # 写成 "models\*" 会把 site-packages 里的 tokenizers\models、transformers\models
+    # 一并排除，装完 transformers/faster-whisper 直接 ImportError。
+    # 换成 __models__ 这种不会撞名的目录名，[Files] 里就不用任何 Excludes 了。
+    copy_tree(os.path.join(ROOT, "models"), os.path.join(PAYLOAD, "__models__"))
+    copy_tree(os.path.join(ROOT, "GPT-SoVITS", "GPT_SoVITS", "pretrained_models"),
+              os.path.join(PAYLOAD, "__pretrained__"))
     # 只内置 whisper-small：large 有 2.9G，装进安装包会把体积翻倍。
     # 需要更高识别精度时，用户自行把 whisper-large 目录放进安装目录即可（程序优先用它）。
     whisper_dirs = ["whisper-small"]
@@ -111,7 +119,16 @@ def main():
         whisper_dirs = ["whisper-large"]
     for wh in whisper_dirs:
         if os.path.isdir(os.path.join(ROOT, wh)):
-            copy_tree(os.path.join(ROOT, wh), os.path.join(PAYLOAD, wh))
+            copy_tree(os.path.join(ROOT, wh), os.path.join(PAYLOAD, "__whisper__"))
+
+    # 清掉旧布局留下的同名目录，避免同一批文件被打进安装包两次
+    for old in (os.path.join(PAYLOAD, "models"),
+                os.path.join(PAYLOAD, "whisper-small"),
+                os.path.join(PAYLOAD, "whisper-large"),
+                os.path.join(PAYLOAD, "GPT-SoVITS", "GPT_SoVITS", "pretrained_models")):
+        if os.path.isdir(old):
+            shutil.rmtree(old, ignore_errors=True)
+
     if os.path.isdir(FFMPEG_SRC):
         copy_tree(FFMPEG_SRC, os.path.join(PAYLOAD, "ffmpeg", "bin"),
                   skip_files=tuple(f for f in os.listdir(FFMPEG_SRC)
