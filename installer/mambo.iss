@@ -38,10 +38,8 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 AllowNoIcons=yes
-; 体积超过 2GB，分卷（GitHub Release 单文件上限 2GiB）
-DiskSpanning=yes
-DiskSliceSize=600000000
-SlicesPerDisk=1
+; 单个安装器（不分卷）：便于自行上传网盘
+DiskSpanning=no
 MinVersion=10.0
 
 [Languages]
@@ -51,7 +49,19 @@ Name: "chs"; MessagesFile: "ChineseSimplified.isl"
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务："; Flags: checkedonce
 
 [Files]
-Source: "payload\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; 代码、Python 运行时、Qt、引擎代码 —— 仅做无损打包（不涉及音频/模型数据）
+Source: "payload\*"; DestDir: "{app}"; \
+    Excludes: "models\*,whisper-small\*,GPT-SoVITS\GPT_SoVITS\pretrained_models\*"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs
+
+; 以下为模型权重，一律按原始字节 1:1 写入，不做任何压缩/重编码
+Source: "payload\models\*"; DestDir: "{app}\models"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs nocompression
+Source: "payload\whisper-small\*"; DestDir: "{app}\whisper-small"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs nocompression
+Source: "payload\GPT-SoVITS\GPT_SoVITS\pretrained_models\*"; \
+    DestDir: "{app}\GPT-SoVITS\GPT_SoVITS\pretrained_models"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs nocompression
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Parameters: """{app}\gui.py"""; WorkingDir: "{app}"; IconFilename: "{app}\mambo.ico"; Comment: "文字/视频一键转曼波"

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把安装包分卷上传到 GitHub Release。
+"""把安装包上传到 GitHub Release（可选工具；体积较大时也可自行传网盘）。
 
 用法：
     python installer/upload_release.py           # 上传 installer/output 下所有产物
@@ -23,13 +23,12 @@ TAG = os.environ.get("MAMBO_TAG", "v1.0.0")
 
 NOTE = """## 安装说明（Windows 10/11 x64）
 
-1. 把本页 **所有安装包文件**（1 个 `MamboVoice-Setup-1.0.0.exe` + 若干 `-N.bin` 分卷）
-   全部下载到同一个文件夹里，缺一不可。
-2. 双击 `MamboVoice-Setup-1.0.0.exe` 安装（无需管理员权限，装到 `%LOCALAPPDATA%\\MamboVoice`）。
+1. 下载 `MamboVoice-Setup-1.0.0.exe`（单文件安装器）。
+2. 双击安装（无需管理员权限，装到 `%LOCALAPPDATA%\\MamboVoice`）。
 3. 桌面出现「曼波配音工作台」快捷方式，双击即可使用。
 
 安装包内已包含 Python 运行时、GPT-SoVITS 引擎、曼波音色模型、语音识别模型与 ffmpeg，
-装完离线可用，首次启动拉起引擎约 20–40 秒。
+模型权重按原始字节打包、未做任何压缩，装完离线可用，首次启动拉起引擎约 20–40 秒。
 
 - 文字转曼波：输入文字 → 生成曼波语音，结果保存在 `output/`
 - 视频转曼波：拖入视频 → 人声换成曼波，成品在源文件同目录（文件名后缀 `-曼波`），

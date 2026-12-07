@@ -21,9 +21,9 @@
 
 ## 安装（普通用户）
 
-1. 到 [Releases](https://github.com/idiomeo/manbo/releases) 把安装包 **所有文件** 下载到同一个文件夹：
-   1 个 `MamboVoice-Setup-*.exe` + 若干 `*-N.bin` 分卷（约 600MB 一卷），缺一不可。
-2. 双击 `MamboVoice-Setup-*.exe` 安装（无需管理员权限，默认装到 `%LOCALAPPDATA%\MamboVoice`）。
+1. 下载安装包 `MamboVoice-Setup-1.0.0.exe`（单文件，约 3.9 GB；模型权重原样打包未做压缩，
+   体积较大，通过网盘分发）。
+2. 双击安装（无需管理员权限，默认装到 `%LOCALAPPDATA%\MamboVoice`）。
 3. 安装完成后桌面会出现「曼波配音工作台」快捷方式，双击即可使用。
 
 首次启动需要拉起语音引擎，约 20–40 秒，之后界面右上角显示「引擎在线」。
