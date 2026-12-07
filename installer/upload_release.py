@@ -15,16 +15,16 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "installer", "output")
+OUT = os.path.join(ROOT, "dist")
+if not os.path.isdir(OUT):
+    OUT = os.path.join(ROOT, "installer", "output")
 OWNER, REPO = "idiomeo", "manbo"
 TAG = os.environ.get("MAMBO_TAG", "v1.0.0")
 
 NOTE = """## 安装说明（Windows 10/11 x64）
 
-1. 下载下面 **全部 3 个文件**，放在同一个文件夹里：
-   - `MamboVoice-Setup-1.0.0.exe`
-   - `MamboVoice-Setup-1.0.0-1.bin`
-   - `MamboVoice-Setup-1.0.0-2.bin`
+1. 把本页 **所有安装包文件**（1 个 `MamboVoice-Setup-1.0.0.exe` + 若干 `-N.bin` 分卷）
+   全部下载到同一个文件夹里，缺一不可。
 2. 双击 `MamboVoice-Setup-1.0.0.exe` 安装（无需管理员权限，装到 `%LOCALAPPDATA%\\MamboVoice`）。
 3. 桌面出现「曼波配音工作台」快捷方式，双击即可使用。
 

@@ -27,7 +27,7 @@ DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 DisableDirPage=no
 PrivilegesRequired=lowest
-OutputDir=output
+OutputDir=../dist
 OutputBaseFilename=MamboVoice-Setup-{#AppVer}
 SetupIconFile=mambo.ico
 UninstallDisplayIcon={app}\mambo.ico
@@ -40,7 +40,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 AllowNoIcons=yes
 ; 体积超过 2GB，分卷（GitHub Release 单文件上限 2GiB）
 DiskSpanning=yes
-DiskSliceSize=2000000000
+DiskSliceSize=600000000
 SlicesPerDisk=1
 MinVersion=10.0
 
